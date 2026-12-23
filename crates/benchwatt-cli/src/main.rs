@@ -451,7 +451,7 @@ fn check_assertions(rec: &Recording, items: &[String]) -> Result<(Value, bool)> 
             stats["charge_mAh"].as_f64().map(|x| x * 0.001)
         } else if a.target == "energy" {
             stats["energy"]["mwh"].as_f64().map(|x| x * 0.001)
-        } else if let Some((ch, field)) = a.target.split_once('.') {
+        } else if let Some((ch, field)) = a.target.rsplit_once('.') {
             stats["channels"][ch][field].as_f64()
         } else {
             None
@@ -496,7 +496,7 @@ fn validate_live(command: &Command) -> Result<()> {
             for raw in assertions {
                 let a = parse_assertion(raw)?;
                 if a.target != "charge" && a.target != "energy" {
-                    let (name, field) = a.target.split_once('.').ok_or_else(|| {
+                    let (name, field) = a.target.rsplit_once('.').ok_or_else(|| {
                         Failure::usage(format!("invalid assertion target {}", a.target))
                     })?;
                     if !names.contains(&name)
@@ -757,6 +757,39 @@ mod tests {
         assert_eq!(a.target, "mc.mean");
         assert_eq!(a.op, "<=");
         assert!((a.limit - 50e-6).abs() < 1e-12);
+    }
+    #[test]
+    fn assertions_on_dotted_channel_names() {
+        let cli = |a: &str| {
+            Cli::try_parse_from([
+                "benchwatt",
+                "measure",
+                "--ch",
+                "ch3.v,ch3.i",
+                "--duration",
+                "1s",
+                "--assert",
+                a,
+            ])
+            .unwrap()
+        };
+        assert!(validate_live(&cli("ch3.v.mean<1.5V").command).is_ok());
+        assert!(validate_live(&cli("ch3.v<1.5V").command).is_err());
+        assert!(validate_live(&cli("ch1.v.mean<1.5V").command).is_err());
+
+        let (channels, blocks) =
+            otii_arc::adapter::replay(include_str!("../../../fixtures/session1.hex"));
+        let mut channel = channels.into_iter().find(|c| c.name == "mv").unwrap();
+        channel.name = "ch3.v".into();
+        let mut rec = Recording::new(&[channel]);
+        for b in &blocks {
+            rec.push(b)
+        }
+        let (reports, passed) =
+            check_assertions(&rec, &["ch3.v.mean<1V".into(), "ch3.v.mean>1V".into()]).unwrap();
+        assert!(!passed);
+        assert_eq!(reports[0]["passed"], true);
+        assert_eq!(reports[1]["passed"], false);
     }
     #[test]
     fn fixture_offline_convert_and_stats() {

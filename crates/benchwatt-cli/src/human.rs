@@ -202,7 +202,7 @@ fn assertion_unit<'a>(expr: &str, channels: &'a serde_json::Map<String, Value>) 
         "charge" => "Ah",
         "energy" => "Wh",
         _ => target
-            .split_once('.')
+            .rsplit_once('.')
             .and_then(|(ch, _)| channels.get(ch))
             .and_then(|c| c["unit"].as_str())
             .unwrap_or(""),
@@ -248,6 +248,14 @@ mod tests {
         assert!(s.contains("mc      18.00 mA"), "{s}");
         assert!(s.contains("charge 5.000 µAh"), "{s}");
         assert!(s.ends_with("FAIL  mc.mean<10mA  (was 18.00 mA)"), "{s}");
+    }
+    #[test]
+    fn assertion_unit_of_dotted_channel() {
+        let v = json!({"ch3.v":{"unit":"V"}});
+        assert_eq!(
+            assertion_unit("ch3.v.mean<1.5V", v.as_object().unwrap()),
+            "V"
+        );
     }
     #[test]
     fn supply_summary() {
